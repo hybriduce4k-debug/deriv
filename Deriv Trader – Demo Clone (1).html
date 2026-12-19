@@ -62,6 +62,10 @@ aside{width:300px;flex:none;border-right:1px solid var(--bd);padding:24px 20px;d
 #home,#soon{padding:36px 32px 48px;max-width:1500px}
 .total{background:#101112;color:#fff;border-radius:32px;padding:36px;display:flex;align-items:flex-end;justify-content:space-between;position:relative;min-height:250px;box-shadow:0 12px 28px rgba(0,0,0,.25)}
 .total small{color:#cfd2d3;font-size:15px}
+.mode-toggle{position:absolute;top:20px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:4px;border-radius:24px;background:#252729;z-index:1}
+.mode-toggle button{min-width:76px;border-radius:20px;background:transparent;color:#cfd2d3;font-weight:600}
+.mode-toggle button.on{background:#55595c;color:#fff}
+.balance-heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:2px}
 .total h2{margin:4px 0;font-size:42px;letter-spacing:-1px;display:flex;align-items:center;gap:12px;font-weight:700}
 .total h2 button{background:none;color:#fff;padding:0;font-size:24px}
 .eye{position:absolute;top:36px;right:36px;width:48px;height:48px;border-radius:50%;background:#26282a;color:#fff;padding:0;display:grid;place-items:center}
@@ -102,14 +106,6 @@ aside{width:300px;flex:none;border-right:1px solid var(--bd);padding:24px 20px;d
 .sel.f{outline:2px solid var(--tx)}
 .mo{position:fixed;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;z-index:50;padding:16px}
 .mo[hidden]{display:none}
-.bridge-auth-overlay{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.72);display:grid;place-items:center;padding:16px}
-.bridge-auth-overlay[hidden]{display:none}
-.bridge-auth-card{width:min(420px,100%);background:var(--hd);border:1px solid var(--bd);border-radius:16px;padding:24px}
-.bridge-auth-card h2{margin:0 0 8px}
-.bridge-auth-card p{color:var(--mu);margin:0 0 16px}
-.bridge-auth-card button{width:100%;margin-top:16px}
-.bridge-auth-card button:disabled{opacity:.6;cursor:wait}
-.bridge-auth-error{color:#ff737b!important}
 .md{background:var(--hd);width:min(672px,100%);max-height:86vh;border-radius:36px;padding:32px 24px 24px 36px;display:flex;flex-direction:column}
 .mh{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;padding-right:12px}
 .mh h2{margin:0;font-size:28px}.mh button{background:none;color:var(--tx);padding:6px;font-size:20px}
@@ -191,6 +187,9 @@ aside{width:468px;gap:0;padding:42px 17px 24px 43px}
 #home,#soon{padding:36px 73px 48px 49px;max-width:none}
 .total{height:249px;border-radius:36px;padding:0 36px 34px}
 .total small{font-size:22px;line-height:30px}
+.balance-heading{gap:8px}
+.mode-toggle{top:18px}
+.mode-toggle button{min-width:82px;padding:8px 18px;font-size:18px}
 .total h2{font-size:52px;line-height:56px;margin:0}.total h2 button{font-size:30px}
 .acts{gap:48px}
 .act{width:72px;display:flex;flex-direction:column;align-items:center;font-size:22px;white-space:nowrap}
@@ -246,8 +245,8 @@ aside{width:468px;gap:0;padding:42px 17px 24px 43px}
 </aside>
 <div class="content">
 <section id="home">
-<div class="total"><button class="eye" id="eye" aria-label="Hide balance"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
-<div><small>Shared demo balance ›</small><h2><span id="tv"></span><button id="rf" aria-label="Refresh">↻</button></h2><small id="upd">Updated just now</small></div>
+<div class="total"><div class="mode-toggle" role="group" aria-label="Account mode"><button class="on" id="mode-real" type="button" aria-pressed="true">Real</button><button id="mode-demo" type="button" aria-pressed="false">Demo</button></div><button class="eye" id="eye" aria-label="Hide balance"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+<div><div class="balance-heading"><small id="balance-label">Real view · simulated balance</small></div><h2><span id="tv"></span><button id="rf" aria-label="Refresh">↻</button></h2><small id="upd">Updated just now</small></div>
 <div class="acts"><div class="act"><button class="dep" id="dep" aria-label="Deposit">+</button>Deposit</div><div class="act"><button class="tr" id="trb" aria-label="Transfer">⇄</button>Transfer</div></div></div>
 <div class="sec"><h3>My trading accounts</h3><div class="arr"><button id="pv" aria-label="Previous">‹</button><button id="nx" aria-label="Next">›</button></div></div>
 <div class="accs" id="accs"></div>
@@ -332,18 +331,6 @@ ws.send(JSON.stringify({buy:1,price:10,parameters:{
  </section>
 </main>
 </div></div></div>
-<div class="bridge-auth-overlay" id="bridge-auth-overlay" hidden>
- <form class="bridge-auth-card" id="bridge-auth-form" role="dialog" aria-modal="true" aria-labelledby="bridge-auth-title">
-  <h2 id="bridge-auth-title">Sign in to shared Demo</h2>
-  <p>Use the Supabase account authorized for the shared PipLab and Deriv demo balance.</p>
-  <label for="bridge-auth-email">Email</label>
-  <input id="bridge-auth-email" type="email" autocomplete="username" required>
-  <label for="bridge-auth-password">Password</label>
-  <input id="bridge-auth-password" type="password" autocomplete="current-password" required>
-  <p class="bridge-auth-error" id="bridge-auth-error" role="alert" hidden></p>
-  <button class="pri" id="bridge-auth-submit" type="submit">Sign in</button>
- </form>
-</div>
 <script>
 const $=s=>document.querySelector(s);
 const fmt=n=>n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -351,21 +338,17 @@ const SYM={R_10:["Volatility 10 Index",6000,.00012],R_25:["Volatility 25 Index",
 const DEFAULT_DEMO_BALANCE=500;
 const S={bal:DEFAULT_DEMO_BALANCE,sym:"R_100",type:"rf",gr:.03,cs:[],ticks:{},subs:new Set(),n:1000,log:[],tab:"pos"};
 const localHost=location.hostname==="localhost"||location.hostname==="127.0.0.1"||location.hostname.endsWith(".local")||/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
-const trustedBridgeOrigin="https://meta-trader-5-024.vercel.app";
+const trustedBridgeOrigin="https://tradex-43rk.vercel.app";
 const configuredBridgeApi=new URLSearchParams(location.search).get("bridgeApi");
 const bridgeApi=configuredBridgeApi
  ? new URL(configuredBridgeApi,location.href).toString()
- : localHost
-  ? `http://${location.hostname}:4173/api/demo/bridge`
-  : `${trustedBridgeOrigin}/api/demo/bridge`;
+ : `${trustedBridgeOrigin}/api/demo/bridge`;
 const bridgeUrl=new URL(bridgeApi);
 const hostedBridge=bridgeUrl.protocol==="https:";
 const localBridgeHost=bridgeUrl.hostname==="localhost"||bridgeUrl.hostname==="127.0.0.1"||bridgeUrl.hostname.endsWith(".local")||/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(bridgeUrl.hostname);
 const bridgeTargetAllowed=hostedBridge
  ? bridgeUrl.origin===trustedBridgeOrigin&&bridgeUrl.pathname==="/api/demo/bridge"&&!bridgeUrl.search&&!bridgeUrl.hash
  : localHost&&bridgeUrl.protocol==="http:"&&localBridgeHost&&bridgeUrl.pathname==="/api/demo/bridge"&&!bridgeUrl.search&&!bridgeUrl.hash;
-const bridgeSessionKey="deriv-shared-demo-auth-v1";
-let bridgeSession=null,bridgeAuthConfig=null,bridgeAuthConfigPromise=null;
 let bridgeLogin=null,bridgeBusy=false,localBalanceUpdatedAt=0,bridgeAccountChanged=true,bridgeWarned=false;
 const gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)*1.15;
 const last=k=>S.ticks[k][S.ticks[k].length-1];
@@ -380,124 +363,15 @@ function markLocalBalanceChanged(){
  void syncSharedDemo();
 }
 function setBridgeStatus(text){$("#bridge-status").textContent=text}
-function loadBridgeSession(){
- if(bridgeSession)return bridgeSession;
- const saved=localStorage.getItem(bridgeSessionKey);
- if(!saved)return null;
- try{
-  const parsed=JSON.parse(saved);
-  if(typeof parsed.accessToken==="string"&&typeof parsed.refreshToken==="string"&&Number.isFinite(parsed.expiresAt)){
-   bridgeSession=parsed;
-   return bridgeSession;
-  }
- }catch(error){console.warn("Stored shared Demo session is invalid and will be removed.",error)}
- localStorage.removeItem(bridgeSessionKey);
- return null;
-}
-function clearBridgeSession(){
- bridgeSession=null;
- localStorage.removeItem(bridgeSessionKey);
-}
-async function getBridgeAuthConfig(){
- if(!bridgeTargetAllowed)throw new Error("This Deriv page is not configured for the trusted TradeX bridge.");
- if(bridgeAuthConfig)return bridgeAuthConfig;
- if(bridgeAuthConfigPromise)return bridgeAuthConfigPromise;
- bridgeAuthConfigPromise=(async()=>{
-  const response=await fetch(`${bridgeApi}?authConfig=1`,{cache:"no-store"});
-  if(!response.ok)throw new Error(`Could not load sign-in settings (${response.status})`);
-  const config=await response.json();
-  if(typeof config.supabaseUrl!=="string"||typeof config.anonKey!=="string"||new URL(config.supabaseUrl).protocol!=="https:"){
-   throw new Error("Hosted Demo sign-in settings are invalid");
-  }
-  bridgeAuthConfig={supabaseUrl:config.supabaseUrl.replace(/\/+$/,""),anonKey:config.anonKey};
-  return bridgeAuthConfig;
- })().finally(()=>{bridgeAuthConfigPromise=null});
- return bridgeAuthConfigPromise;
-}
-async function authResponseError(response,fallback){
- try{
-  const body=await response.json();
-  return new Error(body.error_description||body.message||body.msg||fallback);
- }catch{return new Error(fallback)}
-}
-function storeBridgeSession(payload){
- if(typeof payload.access_token!=="string"||typeof payload.refresh_token!=="string")throw new Error("Supabase returned an incomplete sign-in session");
- const expiresAt=Number.isFinite(payload.expires_at)?payload.expires_at*1000:Date.now()+(Number.isFinite(payload.expires_in)?payload.expires_in:3600)*1000;
- bridgeSession={accessToken:payload.access_token,refreshToken:payload.refresh_token,expiresAt};
- localStorage.setItem(bridgeSessionKey,JSON.stringify(bridgeSession));
- return bridgeSession;
-}
-async function getBridgeAccessToken(){
- const session=loadBridgeSession();
- if(!session)return null;
- if(session.expiresAt>Date.now()+60000)return session.accessToken;
- const config=await getBridgeAuthConfig();
- const response=await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`,{
-  method:"POST",headers:{apikey:config.anonKey,"Content-Type":"application/json"},
-  body:JSON.stringify({refresh_token:session.refreshToken})
- });
- if([400,401,403].includes(response.status)){clearBridgeSession();return null}
- if(!response.ok)throw await authResponseError(response,"Could not refresh the shared Demo session");
- return storeBridgeSession(await response.json()).accessToken;
-}
-function showBridgeLogin(message){
- const overlay=$("#bridge-auth-overlay"),error=$("#bridge-auth-error");
- overlay.hidden=false;
- if(message!==undefined){error.textContent=message;error.hidden=!message}
-}
-function hideBridgeLogin(){
- $("#bridge-auth-overlay").hidden=true;
- $("#bridge-auth-error").hidden=true;
-}
-async function handleBridgeAuthFailure(response){
- if(!hostedBridge||![401,403].includes(response.status))return false;
- clearBridgeSession();
- showBridgeLogin("This session expired or is not authorized. Sign in with the approved account.");
- setBridgeStatus("Sign in to sync the shared Demo balance");
- return true;
-}
-$("#bridge-auth-form").addEventListener("submit",async event=>{
- event.preventDefault();
- const button=$("#bridge-auth-submit"),error=$("#bridge-auth-error");
- button.disabled=true;
- button.textContent="Signing in…";
- error.hidden=true;
- try{
-  const config=await getBridgeAuthConfig();
-  const response=await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=password`,{
-   method:"POST",headers:{apikey:config.anonKey,"Content-Type":"application/json"},
-   body:JSON.stringify({email:$("#bridge-auth-email").value.trim(),password:$("#bridge-auth-password").value})
-  });
-  if(!response.ok)throw await authResponseError(response,"Supabase sign-in failed");
-  storeBridgeSession(await response.json());
-  $("#bridge-auth-password").value="";
-  hideBridgeLogin();
-  void syncSharedDemo();
- }catch(reason){
-  error.textContent=reason instanceof Error?reason.message:"Supabase sign-in failed";
-  error.hidden=false;
- }finally{
-  button.disabled=false;
-  button.textContent="Sign in";
- }
-});
 async function syncSharedDemo(){
  if(bridgeBusy)return;
  bridgeBusy=true;
  try{
   if(!bridgeTargetAllowed){
-   if(hostedBridge)showBridgeLogin(`Untrusted bridge URL. Use ${trustedBridgeOrigin}/api/demo/bridge.`);
    setBridgeStatus("TradeX bridge URL is not trusted");
    return;
   }
-  const headers={};
-  if(hostedBridge){
-   const token=await getBridgeAccessToken();
-   if(!token){showBridgeLogin();setBridgeStatus("Sign in to sync the shared Demo balance");return}
-   headers.Authorization=`Bearer ${token}`;
-  }
-  const activeResponse=await fetch(`${bridgeApi}?active=1`,{cache:"no-store",headers});
-  if(await handleBridgeAuthFailure(activeResponse))return;
+  const activeResponse=await fetch(`${bridgeApi}?active=1`,{cache:"no-store"});
   if(!activeResponse.ok)throw new Error(`Demo account lookup failed (${activeResponse.status})`);
   const active=await activeResponse.json();
   if(typeof active.login!=="string"||!/^\d{1,20}$/.test(active.login)){
@@ -512,8 +386,7 @@ async function syncSharedDemo(){
    bridgeAccountChanged=true;
    localBalanceUpdatedAt=0;
   }
-  const response=await fetch(`${bridgeApi}?login=${encodeURIComponent(bridgeLogin)}&readOnly=1`,{cache:"no-store",headers});
-  if(await handleBridgeAuthFailure(response))return;
+  const response=await fetch(`${bridgeApi}?login=${encodeURIComponent(bridgeLogin)}&readOnly=1`,{cache:"no-store"});
   if(!response.ok)throw new Error(`Shared demo lookup failed (${response.status})`);
   const saved=await response.json();
   const remoteUpdatedAt=Number.isFinite(saved.balanceUpdatedAt)?saved.balanceUpdatedAt:
@@ -528,10 +401,9 @@ async function syncSharedDemo(){
   if(localBalanceUpdatedAt>remoteUpdatedAt){
    const update=await fetch(bridgeApi,{
     method:"POST",
-     headers:{...headers,"Content-Type":"application/json"},
+     headers:{"Content-Type":"application/json"},
     body:JSON.stringify({accountKind:"demo",login:Number(bridgeLogin),balance:S.bal,balanceUpdatedAt:localBalanceUpdatedAt})
    });
-    if(await handleBridgeAuthFailure(update))return;
    if(!update.ok)throw new Error(`Shared demo update failed (${update.status})`);
    const synced=await update.json();
    const syncedUpdatedAt=Number.isFinite(synced.balanceUpdatedAt)?synced.balanceUpdatedAt:
@@ -546,18 +418,11 @@ async function syncSharedDemo(){
   setBridgeStatus(`Balance shared with TradeX Demo #${bridgeLogin}`);
  }catch(error){
   setBridgeStatus("Shared demo link unavailable");
-  if(!bridgeWarned){bridgeWarned=true;console.warn("Deriv shared demo sync is unavailable. Keep the TradeX server running on the same Wi-Fi.",error)}
+  if(!bridgeWarned){bridgeWarned=true;console.warn("Deriv shared demo sync is unavailable. Check that the configured bridge is online.",error)}
  }finally{
   bridgeBusy=false;
  }
 }
-if(hostedBridge&&!bridgeTargetAllowed){
- $("#bridge-auth-email").disabled=true;
- $("#bridge-auth-password").disabled=true;
- $("#bridge-auth-submit").disabled=true;
- showBridgeLogin(`Untrusted bridge URL. Use ${trustedBridgeOrigin}/api/demo/bridge.`);
-}
-if(hostedBridge&&bridgeTargetAllowed&&!loadBridgeSession())showBridgeLogin();
 void syncSharedDemo();
 setInterval(()=>{void syncSharedDemo()},1500);
 
@@ -750,12 +615,24 @@ $("#hl").onclick=e=>{const c=e.target.closest(".hc");if(c)go(c.dataset.n)};
 $("#hp").onclick=()=>$("#hl").scrollBy(-384,0);$("#hn").onclick=()=>$("#hl").scrollBy(384,0);
 $("#exp").onclick=e=>{const c=e.target.closest(".ex");if(c)go(c.dataset.n)};
 let hid=false;
+let balanceMode="real";
+function setBalanceMode(mode){
+ balanceMode=mode;
+ $("#mode-real").classList.toggle("on",mode==="real");
+ $("#mode-demo").classList.toggle("on",mode==="demo");
+ $("#mode-real").setAttribute("aria-pressed",String(mode==="real"));
+ $("#mode-demo").setAttribute("aria-pressed",String(mode==="demo"));
+ home();
+}
+$("#mode-real").onclick=()=>setBalanceMode("real");
+$("#mode-demo").onclick=()=>setBalanceMode("demo");
 $("#eye").onclick=()=>{hid=!hid;home()};
 $("#rf").onclick=()=>{$("#upd").textContent="Updated just now";home()};
 $("#dep").onclick=()=>{S.wal+=1000;draw()};
 function home(){
  if($("#home").hidden)return;
  const f=v=>hid?"••••":fmt(v);
+ $("#balance-label").textContent=balanceMode==="real"?"Real view · simulated balance":"Demo view · simulated balance";
  $("#tv").textContent=f(sharedDemoBalance())+" USD";
  document.querySelectorAll(".av").forEach(s=>s.textContent=f(gb(ACC[+s.dataset.i][0])));
 }
