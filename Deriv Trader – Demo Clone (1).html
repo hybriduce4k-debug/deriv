@@ -435,7 +435,7 @@ const SYM={R_10:["Volatility 10 Index",6000,.00012],R_25:["Volatility 25 Index",
 const DEFAULT_DEMO_BALANCE=500;
 const S={bal:DEFAULT_DEMO_BALANCE,sym:"R_100",type:"rf",gr:.03,cs:[],ticks:{},subs:new Set(),n:1000,log:[],tab:"pos"};
 const localHost=location.hostname==="localhost"||location.hostname==="127.0.0.1"||location.hostname.endsWith(".local")||/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
-const trustedBridgeOrigin="https://tradex-43rk.vercel.app";
+const trustedBridgeOrigin="https://meta-trader-5-bridge-api-uud8.vercel.app";
 const configuredBridgeApi=new URLSearchParams(location.search).get("bridgeApi");
 const bridgeApi=configuredBridgeApi
  ? new URL(configuredBridgeApi,location.href).toString()
@@ -475,7 +475,7 @@ async function syncSharedDemo(){
    bridgeLogin=null;
    bridgeAccountChanged=true;
    localBalanceUpdatedAt=0;
-   setBridgeStatus("Waiting for selected TradeX Demo account");
+   setBridgeStatus("Waiting for active shared Demo account");
    return;
   }
   if(bridgeLogin!==active.login){
@@ -512,10 +512,10 @@ async function syncSharedDemo(){
    localBalanceUpdatedAt=Math.max(localBalanceUpdatedAt,syncedUpdatedAt);
   }
   bridgeWarned=false;
-  setBridgeStatus(`Balance shared with TradeX Demo #${bridgeLogin}`);
+  setBridgeStatus(`Balance shared with Demo account #${bridgeLogin}`);
  }catch(error){
   setBridgeStatus("Shared demo link unavailable");
-  if(!bridgeWarned){bridgeWarned=true;console.warn("Deriv shared demo sync is unavailable. Check that the configured bridge is online.",error)}
+  if(!bridgeWarned){bridgeWarned=true;console.warn("Deriv shared demo sync is unavailable. Check the shared bridge and Supabase account storage.",error)}
  }finally{
   bridgeBusy=false;
  }
