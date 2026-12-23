@@ -376,7 +376,7 @@ aside{width:468px;gap:0;padding:42px 17px 24px 43px}
  <nav><span class="on">Trader</span><span>Bot</span><span>Reports</span></nav>
  <div class="sp"></div>
  <div class="acct"><span class="badge">Demo</span><b id="bal">500.00</b> USD</div>
- <small id="bridge-status" style="color:var(--mu)">Waiting for shared demo balance</small>
+ <small id="bridge-status" style="color:var(--mu)">Waiting for shared demo account</small>
  <button id="reset">Reset balance</button>
  
 </header>
@@ -401,8 +401,9 @@ aside{width:468px;gap:0;padding:42px 17px 24px 43px}
   <div class="cv"><canvas id="cv"></canvas></div>
  </section>
  <section class="card bot">
-  <div class="tabs" style="max-width:360px"><button id="b-pos" class="on">Positions</button><button id="b-api">Bot API</button></div>
+  <div class="tabs" style="max-width:480px"><button id="b-pos" class="on">Positions</button><button id="b-history">History</button><button id="b-api">Bot API</button></div>
   <div id="v-pos" class="scroll"></div>
+  <div id="v-history" class="scroll" hidden></div>
   <div id="v-api" hidden>
    <div class="grid2">
     <div>
@@ -433,7 +434,39 @@ const $=s=>document.querySelector(s);
 const fmt=n=>n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 const SYM={R_10:["Volatility 10 Index",6000,.00012],R_25:["Volatility 25 Index",2400,.0003],R_50:["Volatility 50 Index",250,.0006],R_75:["Volatility 75 Index",45000,.0009],R_100:["Volatility 100 Index",1100,.0012]};
 const DEFAULT_DEMO_BALANCE=500;
-const S={bal:DEFAULT_DEMO_BALANCE,sym:"R_100",type:"rf",gr:.03,cs:[],ticks:{},subs:new Set(),n:1000,log:[],tab:"pos"};
+const CONTRACTS_KEY="deriv-demo-contracts-v1";
+const isFiniteNumber=value=>typeof value==="number"&&Number.isFinite(value);
+function validStoredContract(c){
+ return c&&typeof c==="object"&&Number.isSafeInteger(c.id)
+  &&Object.prototype.hasOwnProperty.call(SYM,c.sym)
+  &&["CALL","PUT","ACCU"].includes(c.type)
+  &&["open","won","lost"].includes(c.st)
+  &&isFiniteNumber(c.stake)&&c.stake>0
+  &&isFiniteNumber(c.dur)&&isFiniteNumber(c.left)
+  &&isFiniteNumber(c.entry)&&c.entry>0
+  &&isFiniteNumber(c.val)&&isFiniteNumber(c.gr)
+  &&isFiniteNumber(c.tp)&&isFiniteNumber(c.pl)
+  &&isFiniteNumber(c.openTime)
+  &&(c.exit===null||isFiniteNumber(c.exit))
+  &&(c.st==="open"||(isFiniteNumber(c.closeTime)&&isFiniteNumber(c.exit)));
+}
+function loadContracts(){
+ try{
+  const raw=localStorage.getItem(CONTRACTS_KEY);
+  if(!raw)return[];
+  const saved=JSON.parse(raw);
+  if(!Array.isArray(saved)||saved.length>2000)throw new Error("Saved trade history has an invalid shape.");
+  const contracts=saved.filter(validStoredContract);
+  if(contracts.length!==saved.length)console.warn("Some invalid saved Deriv contracts were ignored.");
+  if(contracts.filter(c=>c.st==="open").length>250)throw new Error("Saved trade history has too many open contracts.");
+  return contracts;
+ }catch(error){
+  console.warn("Could not restore saved Deriv trade history.",error);
+  return[];
+ }
+}
+const S={bal:DEFAULT_DEMO_BALANCE,sym:"R_100",type:"rf",gr:.03,cs:loadContracts(),sharedTrades:{positions:[],history:[]},ticks:{},subs:new Set(),n:1000,log:[],tab:"pos"};
+S.n=Math.max(S.n,Math.floor(Math.max(0,...S.cs.map(c=>c.id))/7919)+1);
 const localHost=location.hostname==="localhost"||location.hostname==="127.0.0.1"||location.hostname.endsWith(".local")||/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
 const trustedBridgeOrigin="https://meta-trader-5-bridge-api-uud8.vercel.app";
 const configuredBridgeApi=new URLSearchParams(location.search).get("bridgeApi");
@@ -454,6 +487,65 @@ const L=new Set();
 const emit=m=>{L.forEach(f=>f(m));if(m.msg_type!=="tick"){S.log.unshift("← "+JSON.stringify(m).slice(0,150));S.log.length=Math.min(S.log.length,40);if(S.tab==="api")$("#log").textContent=S.log.join("\n")}};
 const tk=k=>({msg_type:"tick",tick:{symbol:k,quote:+last(k).toFixed(2),epoch:Math.floor(Date.now()/1000),pip_size:2}});
 const balMsg=()=>({msg_type:"balance",balance:{balance:+S.bal.toFixed(2),currency:"USD"}});
+
+const bridgeSymbols=new Set(["XAGUSD","XAUUSD","XPDUSD","XPTUSD","XAUEUR","XAGEUR","BCHUSD","BNBUSD","BTCUSD","DSHUSD","EURUSD","GBPUSD","USDJPY","V75"]);
+function validSharedBase(trade){
+ return trade&&typeof trade==="object"&&Number.isSafeInteger(trade.id)
+  &&bridgeSymbols.has(trade.symbol)&&(trade.side==="buy"||trade.side==="sell")
+  &&isFiniteNumber(trade.lots)&&trade.lots>0&&isFiniteNumber(trade.openPrice)&&trade.openPrice>0
+  &&Number.isSafeInteger(trade.openTime)&&isFiniteNumber(trade.swap)&&isFiniteNumber(trade.commission)
+  &&(trade.sourceSymbol===undefined||(typeof trade.sourceSymbol==="string"&&/^[A-Z0-9_]{1,16}$/.test(trade.sourceSymbol)))
+  &&(trade.contractType===undefined||["CALL","PUT","ACCU"].includes(trade.contractType))
+  &&(trade.stake===undefined||(isFiniteNumber(trade.stake)&&trade.stake>0));
+}
+function parsePipLabTrades(value){
+ if(value===undefined||value===null)return{positions:[],history:[]};
+ if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Shared trade snapshots are invalid.");
+ const snapshot=value.piplab;
+ if(snapshot===undefined)return{positions:[],history:[]};
+ if(!snapshot||typeof snapshot!=="object"||!Array.isArray(snapshot.positions)||snapshot.positions.length>250
+  ||!Array.isArray(snapshot.history)||snapshot.history.length>2000)throw new Error("PipLab trade snapshot is invalid.");
+ const positions=snapshot.positions.filter(trade=>validSharedBase(trade)&&isFiniteNumber(trade.markPrice)&&trade.markPrice>0
+  &&isFiniteNumber(trade.floatingProfit)&&isFiniteNumber(trade.margin)&&trade.margin>=0);
+ const history=snapshot.history.filter(trade=>validSharedBase(trade)&&isFiniteNumber(trade.closePrice)&&trade.closePrice>0
+  &&Number.isSafeInteger(trade.closeTime)&&isFiniteNumber(trade.profit)
+  &&["manual","sl","tp"].includes(trade.reason));
+ if(positions.length!==snapshot.positions.length||history.length!==snapshot.history.length)throw new Error("PipLab trade snapshot contains invalid records.");
+ return{positions,history};
+}
+function updateSharedTrades(value){
+ const next=parsePipLabTrades(value);
+ if(JSON.stringify(S.sharedTrades)!==JSON.stringify(next)){
+  S.sharedTrades=next;
+  draw();
+  if(S.tab==="history")drawHistory();
+ }
+}
+function contractProfit(c){
+ if(c.st!=="open"||c.type==="ACCU")return c.pl;
+ const quote=last(c.sym);
+ const wins=c.type==="CALL"?quote>c.entry:quote<c.entry;
+ return wins?c.stake*.95:-c.stake;
+}
+function sharedContractBase(c){
+ return{
+  id:c.id,symbol:"V75",sourceSymbol:c.sym,contractType:c.type,stake:c.stake,
+  side:c.type==="PUT"?"sell":"buy",lots:.01,openPrice:c.entry,openTime:c.openTime,swap:0,commission:0
+ };
+}
+function createSharedTradeSnapshot(){
+ const positions=S.cs.filter(c=>c.st==="open").map(c=>({
+  ...sharedContractBase(c),markPrice:last(c.sym),floatingProfit:contractProfit(c),margin:c.stake
+ }));
+ const history=S.cs.filter(c=>c.st!=="open"&&Number.isSafeInteger(c.closeTime)&&isFiniteNumber(c.exit))
+  .slice(0,2000).map(c=>({...sharedContractBase(c),closePrice:c.exit,closeTime:c.closeTime,profit:c.pl,reason:"manual"}));
+ return{updatedAt:Date.now(),positions,history};
+}
+function saveContracts(){
+ try{localStorage.setItem(CONTRACTS_KEY,JSON.stringify(S.cs.slice(0,2000)))}
+ catch(error){console.warn("Could not save Deriv trade history locally.",error)}
+}
+addEventListener("pagehide",saveContracts);
 
 function markLocalBalanceChanged(){
  localBalanceUpdatedAt=Math.max(Date.now(),localBalanceUpdatedAt+1);
@@ -486,6 +578,7 @@ async function syncSharedDemo(){
   const response=await fetch(`${bridgeApi}?login=${encodeURIComponent(bridgeLogin)}&readOnly=1`,{cache:"no-store"});
   if(!response.ok)throw new Error(`Shared demo lookup failed (${response.status})`);
   const saved=await response.json();
+  updateSharedTrades(saved.tradeSnapshots);
   const remoteUpdatedAt=Number.isFinite(saved.balanceUpdatedAt)?saved.balanceUpdatedAt:
    Number.isFinite(saved.updatedAt)?saved.updatedAt:0;
   if(!Number.isFinite(saved.balance))throw new Error("Shared demo balance is invalid");
@@ -495,24 +588,26 @@ async function syncSharedDemo(){
    draw();
   }
   bridgeAccountChanged=false;
-  if(localBalanceUpdatedAt>remoteUpdatedAt){
-   const update=await fetch(bridgeApi,{
-    method:"POST",
-     headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({accountKind:"demo",login:Number(bridgeLogin),balance:S.bal,balanceUpdatedAt:localBalanceUpdatedAt})
-   });
-   if(!update.ok)throw new Error(`Shared demo update failed (${update.status})`);
-   const synced=await update.json();
-   const syncedUpdatedAt=Number.isFinite(synced.balanceUpdatedAt)?synced.balanceUpdatedAt:
-    Number.isFinite(synced.updatedAt)?synced.updatedAt:0;
-   if(Number.isFinite(synced.balance)&&syncedUpdatedAt>localBalanceUpdatedAt){
-    S.bal=synced.balance;
-    draw();
-   }
-   localBalanceUpdatedAt=Math.max(localBalanceUpdatedAt,syncedUpdatedAt);
+  const update=await fetch(bridgeApi,{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({
+    accountKind:"demo",login:Number(bridgeLogin),balance:S.bal,balanceUpdatedAt:localBalanceUpdatedAt,
+    tradeApp:"deriv",tradeSnapshot:createSharedTradeSnapshot()
+   })
+  });
+  if(!update.ok)throw new Error(`Shared demo update failed (${update.status})`);
+  const synced=await update.json();
+  updateSharedTrades(synced.tradeSnapshots);
+  const syncedUpdatedAt=Number.isFinite(synced.balanceUpdatedAt)?synced.balanceUpdatedAt:
+   Number.isFinite(synced.updatedAt)?synced.updatedAt:0;
+  if(Number.isFinite(synced.balance)&&syncedUpdatedAt>localBalanceUpdatedAt){
+   S.bal=synced.balance;
+   draw();
   }
+  localBalanceUpdatedAt=Math.max(localBalanceUpdatedAt,syncedUpdatedAt);
   bridgeWarned=false;
-  setBridgeStatus(`Balance shared with Demo account #${bridgeLogin}`);
+  setBridgeStatus(`Balance and trades shared with Demo account #${bridgeLogin}`);
  }catch(error){
   setBridgeStatus("Shared demo link unavailable");
   if(!bridgeWarned){bridgeWarned=true;console.warn("Deriv shared demo sync is unavailable. Check the shared bridge and Supabase account storage.",error)}
@@ -527,14 +622,17 @@ function openC(o){
  const stake=+o.stake;
  if(!(stake>=1))return{error:"Minimum stake is 1.00 USD."};
  if(stake>S.bal)return{error:"Insufficient balance."};
- S.bal-=stake;markLocalBalanceChanged();
- const c={id:S.n++*7919+Math.floor(Math.random()*999),sym:o.sym,type:o.type,stake,dur:o.dur,left:o.dur,entry:last(o.sym),val:stake,gr:o.gr,tp:+o.tp||0,st:"open",pl:0,exit:null,ticks:0};
- S.cs.unshift(c);emit(balMsg());draw();return c;
+ if(S.cs.filter(c=>c.st==="open").length>=250)return{error:"Maximum of 250 open contracts reached."};
+ S.bal-=stake;
+ const c={id:S.n++*7919+Math.floor(Math.random()*999),sym:o.sym,type:o.type,stake,dur:o.dur,left:o.dur,entry:last(o.sym),val:stake,gr:+o.gr||.03,tp:+o.tp||0,st:"open",pl:0,exit:null,ticks:0,openTime:Date.now()};
+ S.cs.unshift(c);if(S.cs.length>2000)S.cs.length=2000;
+ saveContracts();markLocalBalanceChanged();emit(balMsg());draw();return c;
 }
 function closeC(c,st,pl,ret){
- c.st=st;c.pl=pl;c.exit=last(c.sym);S.bal+=ret;markLocalBalanceChanged();
+ c.st=st;c.pl=pl;c.exit=last(c.sym);c.closeTime=Date.now();S.bal+=ret;saveContracts();markLocalBalanceChanged();
  emit({msg_type:"proposal_open_contract",proposal_open_contract:{contract_id:c.id,is_sold:1,status:st,profit:+pl.toFixed(2),sell_price:+ret.toFixed(2),underlying:c.sym,contract_type:c.type}});
  emit(balMsg());
+ if(S.tab==="history")drawHistory();
 }
 function step(){
  for(const k in SYM){
@@ -551,6 +649,7 @@ function step(){
   });
   if(S.subs.has(k))emit(tk(k));
  }
+ if(S.cs.some(c=>c.st==="open"))saveContracts();
  draw();
 }
 function send(r){
@@ -609,8 +708,8 @@ function buyUI(o){const c=openC(o);return c.error||"Contract bought. Watch Posit
 const msg=t=>{$("#msg").innerHTML=`<span>${t}</span>`};
 $("#reset").onclick=()=>{S.bal=DEFAULT_DEMO_BALANCE;markLocalBalanceChanged();emit(balMsg());draw()};
 
-$("#b-pos").onclick=()=>tab("pos");$("#b-api").onclick=()=>tab("api");
-function tab(t){S.tab=t;$("#b-pos").classList.toggle("on",t==="pos");$("#b-api").classList.toggle("on",t==="api");$("#v-pos").hidden=t!=="pos";$("#v-api").hidden=t!=="api";if(t==="api")$("#log").textContent=S.log.join("\n")||"No requests yet."}
+$("#b-pos").onclick=()=>tab("pos");$("#b-history").onclick=()=>tab("history");$("#b-api").onclick=()=>tab("api");
+function tab(t){S.tab=t;$("#b-pos").classList.toggle("on",t==="pos");$("#b-history").classList.toggle("on",t==="history");$("#b-api").classList.toggle("on",t==="api");$("#v-pos").hidden=t!=="pos";$("#v-history").hidden=t!=="history";$("#v-api").hidden=t!=="api";if(t==="history")drawHistory();if(t==="api")$("#log").textContent=S.log.join("\n")||"No requests yet."}
 let bot=null,bn=0;
 $("#demo").onclick=async()=>{
  if(bot){clearInterval(bot);bot=null;$("#demo").textContent="Start sample bot";return}
@@ -624,9 +723,28 @@ function table(){
  const rows=S.cs.slice(0,30).map(c=>{
   const cur=last(c.sym),open=c.st==="open";
   const ty=c.type==="CALL"?"Rise":c.type==="PUT"?"Fall":"Accumulator";
-  const pl=open&&c.type!=="ACCU"?(c.type==="CALL"?cur>c.entry:cur<c.entry)?c.stake*.95:-c.stake:c.pl;
+  const pl=contractProfit(c);
   return `<tr><td>${c.id}</td><td>${ty}</td><td>${SYM[c.sym][0]}</td><td>${fmt(c.stake)}</td><td>${fmt(c.entry)}</td><td>${fmt(open?cur:c.exit)}</td><td class="${pl>=0?"up":"dn"}">${pl>=0?"+":""}${fmt(pl)}</td><td>${open?(c.type==="ACCU"?`<button onclick="cashout(${c.id})">Cash out</button>`:c.left+" ticks left"):c.st==="won"?"Won":"Lost"}</td></tr>`}).join("");
- $("#v-pos").innerHTML=`<table><tr><th>Ref ID</th><th>Type</th><th>Market</th><th>Stake</th><th>Entry spot</th><th>Current / exit</th><th>Profit/Loss</th><th>Status</th></tr>${rows||`<tr><td colspan="8" style="color:var(--mu)">No positions yet. Place a trade or start the sample bot.</td></tr>`}</table>`;
+ const mirroredRows=S.sharedTrades.positions.map(p=>{
+  const side=p.side.toUpperCase(),market=p.sourceSymbol||p.symbol;
+  return `<tr><td>${p.id}</td><td>${p.demoBot?"Auto bot":side}</td><td>${market}</td><td>${fmt(p.lots)} lots</td><td>${fmt(p.openPrice)}</td><td>${fmt(p.markPrice)}</td><td class="${p.floatingProfit>=0?"up":"dn"}">${p.floatingProfit>=0?"+":""}${fmt(p.floatingProfit)}</td><td>PipLab · view only</td></tr>`;
+ }).join("");
+ $("#v-pos").innerHTML=`<table><tr><th>Ref ID</th><th>Type</th><th>Market</th><th>Size</th><th>Entry spot</th><th>Current / exit</th><th>Profit/Loss</th><th>Status</th></tr>${rows}${mirroredRows||(!rows?`<tr><td colspan="8" style="color:var(--mu)">No positions yet. Place a trade or start the sample bot.</td></tr>`:"")}</table>`;
+}
+function drawHistory(){
+ if(S.tab!=="history")return;
+ const local=S.cs.filter(c=>c.st!=="open").map(c=>({
+  id:c.id,closeTime:c.closeTime,type:c.type==="CALL"?"Rise":c.type==="PUT"?"Fall":"Accumulator",
+  market:c.sym,size:`${fmt(c.stake)} USD`,open:c.entry,close:c.exit,profit:c.pl,source:"Deriv"
+ }));
+ const mirrored=S.sharedTrades.history.map(t=>({
+  id:t.id,closeTime:t.closeTime,type:t.contractType==="CALL"?"Rise":t.contractType==="PUT"?"Fall":t.contractType==="ACCU"?"Accumulator":t.side.toUpperCase(),
+  market:t.sourceSymbol||t.symbol,size:t.stake?`${fmt(t.stake)} USD`:`${fmt(t.lots)} lots`,
+  open:t.openPrice,close:t.closePrice,profit:t.profit,source:"PipLab"
+ }));
+ const deals=[...local,...mirrored].sort((a,b)=>b.closeTime-a.closeTime);
+ const rows=deals.map(t=>`<tr><td>${t.id}</td><td>${t.type}</td><td>${t.market}</td><td>${t.size}</td><td>${fmt(t.open)}</td><td>${fmt(t.close)}</td><td class="${t.profit>=0?"up":"dn"}">${t.profit>=0?"+":""}${fmt(t.profit)}</td><td>${t.source}</td></tr>`).join("");
+ $("#v-history").innerHTML=`<table><tr><th>Ref ID</th><th>Type</th><th>Market</th><th>Size</th><th>Entry spot</th><th>Exit spot</th><th>Profit/Loss</th><th>Source</th></tr>${rows||`<tr><td colspan="8" style="color:var(--mu)">No closed trades yet.</td></tr>`}</table>`;
 }
 const cv=$("#cv"),cx=cv.getContext("2d");
 function draw(){
