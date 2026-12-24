@@ -643,9 +643,11 @@ async function syncSharedDemo(){
 }
 void syncSharedDemo();
 setInterval(()=>{void syncSharedDemo()},1500);
-const syncWhenVisible=()=>{if(document.visibilityState==="visible")void syncSharedDemo()};
-addEventListener("focus",syncWhenVisible);
-addEventListener("online",syncWhenVisible);
+const syncOnResume=()=>{void syncSharedDemo()};
+const syncWhenVisible=()=>{if(document.visibilityState==="visible")syncOnResume()};
+addEventListener("focus",syncOnResume);
+addEventListener("pageshow",syncOnResume);
+addEventListener("online",syncOnResume);
 document.addEventListener("visibilitychange",syncWhenVisible);
 
 function openC(o){
