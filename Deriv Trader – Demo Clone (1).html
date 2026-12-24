@@ -617,6 +617,11 @@ async function syncSharedDemo(){
 }
 void syncSharedDemo();
 setInterval(()=>{void syncSharedDemo()},1500);
+addEventListener("focus",()=>{void syncSharedDemo()});
+addEventListener("pageshow",()=>{void syncSharedDemo()});
+document.addEventListener("visibilitychange",()=>{
+ if(document.visibilityState==="visible")void syncSharedDemo();
+});
 
 function openC(o){
  const stake=+o.stake;
