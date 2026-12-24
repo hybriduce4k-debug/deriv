@@ -479,7 +479,7 @@ const localBridgeHost=bridgeUrl.hostname==="localhost"||bridgeUrl.hostname==="12
 const bridgeTargetAllowed=hostedBridge
  ? bridgeUrl.origin===trustedBridgeOrigin&&bridgeUrl.pathname==="/api/demo/bridge"&&!bridgeUrl.search&&!bridgeUrl.hash
  : localHost&&bridgeUrl.protocol==="http:"&&localBridgeHost&&bridgeUrl.pathname==="/api/demo/bridge"&&!bridgeUrl.search&&!bridgeUrl.hash;
-let bridgeLogin=null,bridgeBusy=false,localBalanceUpdatedAt=0,bridgeAccountChanged=true,bridgeWarned=false;
+let bridgeLogin=null,bridgeBusy=false,localBalanceUpdatedAt=0,localBalanceDirty=false,bridgeAccountChanged=true,bridgeWarned=false;
 const gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)*1.15;
 const last=k=>S.ticks[k][S.ticks[k].length-1];
 for(const k in SYM){let p=SYM[k][1];S.ticks[k]=[];for(let i=0;i<90;i++){p*=1+gauss()*SYM[k][2];S.ticks[k].push(p)}}
@@ -549,9 +549,20 @@ addEventListener("pagehide",saveContracts);
 
 function markLocalBalanceChanged(){
  localBalanceUpdatedAt=Math.max(Date.now(),localBalanceUpdatedAt+1);
+ localBalanceDirty=true;
  void syncSharedDemo();
 }
 function setBridgeStatus(text){$("#bridge-status").textContent=text}
+async function fetchBridge(url,options={}){
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),5000);
+ try{return await fetch(url,{...options,signal:controller.signal})}
+ finally{clearTimeout(timeout)}
+}
+function shouldRestoreSharedBalance(remote,local){
+ return local.accountChanged||remote.updatedAt>local.updatedAt
+  ||(!local.dirty&&remote.balance!==local.balance);
+}
 async function syncSharedDemo(){
  if(bridgeBusy)return;
  bridgeBusy=true;
@@ -560,13 +571,14 @@ async function syncSharedDemo(){
    setBridgeStatus("TradeX bridge URL is not trusted");
    return;
   }
-  const activeResponse=await fetch(`${bridgeApi}?active=1`,{cache:"no-store"});
+  const activeResponse=await fetchBridge(`${bridgeApi}?active=1`,{cache:"no-store"});
   if(!activeResponse.ok)throw new Error(`Demo account lookup failed (${activeResponse.status})`);
   const active=await activeResponse.json();
   if(typeof active.login!=="string"||!/^\d{1,20}$/.test(active.login)){
    bridgeLogin=null;
    bridgeAccountChanged=true;
    localBalanceUpdatedAt=0;
+   localBalanceDirty=false;
    setBridgeStatus("Waiting for active shared Demo account");
    return;
   }
@@ -574,25 +586,32 @@ async function syncSharedDemo(){
    bridgeLogin=active.login;
    bridgeAccountChanged=true;
    localBalanceUpdatedAt=0;
+   localBalanceDirty=false;
   }
-  const response=await fetch(`${bridgeApi}?login=${encodeURIComponent(bridgeLogin)}&readOnly=1`,{cache:"no-store"});
+  const response=await fetchBridge(`${bridgeApi}?login=${encodeURIComponent(bridgeLogin)}&readOnly=1`,{cache:"no-store"});
   if(!response.ok)throw new Error(`Shared demo lookup failed (${response.status})`);
   const saved=await response.json();
   updateSharedTrades(saved.tradeSnapshots);
   const remoteUpdatedAt=Number.isFinite(saved.balanceUpdatedAt)?saved.balanceUpdatedAt:
    Number.isFinite(saved.updatedAt)?saved.updatedAt:0;
   if(!Number.isFinite(saved.balance))throw new Error("Shared demo balance is invalid");
-  if(bridgeAccountChanged||remoteUpdatedAt>localBalanceUpdatedAt){
+  if(shouldRestoreSharedBalance(
+   {balance:saved.balance,updatedAt:remoteUpdatedAt},
+   {balance:S.bal,updatedAt:localBalanceUpdatedAt,dirty:localBalanceDirty,accountChanged:bridgeAccountChanged}
+  )){
    S.bal=saved.balance;
-   localBalanceUpdatedAt=remoteUpdatedAt;
+   localBalanceUpdatedAt=Math.max(localBalanceUpdatedAt,remoteUpdatedAt);
+   localBalanceDirty=false;
    draw();
   }
   bridgeAccountChanged=false;
-  const update=await fetch(bridgeApi,{
+  const submittedBalance=S.bal;
+  const submittedVersion=localBalanceUpdatedAt;
+  const update=await fetchBridge(bridgeApi,{
    method:"POST",
    headers:{"Content-Type":"application/json"},
    body:JSON.stringify({
-    accountKind:"demo",login:Number(bridgeLogin),balance:S.bal,balanceUpdatedAt:localBalanceUpdatedAt,
+    accountKind:"demo",login:Number(bridgeLogin),balance:submittedBalance,balanceUpdatedAt:submittedVersion,
     tradeApp:"deriv",tradeSnapshot:createSharedTradeSnapshot()
    })
   });
@@ -601,8 +620,15 @@ async function syncSharedDemo(){
   updateSharedTrades(synced.tradeSnapshots);
   const syncedUpdatedAt=Number.isFinite(synced.balanceUpdatedAt)?synced.balanceUpdatedAt:
    Number.isFinite(synced.updatedAt)?synced.updatedAt:0;
-  if(Number.isFinite(synced.balance)&&syncedUpdatedAt>localBalanceUpdatedAt){
+  const noLocalChangeSincePost=localBalanceUpdatedAt===submittedVersion;
+  if(noLocalChangeSincePost)localBalanceDirty=false;
+  if(Number.isFinite(synced.balance)&&shouldRestoreSharedBalance(
+   {balance:synced.balance,updatedAt:syncedUpdatedAt},
+   {balance:S.bal,updatedAt:localBalanceUpdatedAt,dirty:localBalanceDirty,accountChanged:false}
+  )){
    S.bal=synced.balance;
+   localBalanceUpdatedAt=Math.max(localBalanceUpdatedAt,syncedUpdatedAt);
+   localBalanceDirty=false;
    draw();
   }
   localBalanceUpdatedAt=Math.max(localBalanceUpdatedAt,syncedUpdatedAt);
@@ -617,6 +643,10 @@ async function syncSharedDemo(){
 }
 void syncSharedDemo();
 setInterval(()=>{void syncSharedDemo()},1500);
+const syncWhenVisible=()=>{if(document.visibilityState==="visible")void syncSharedDemo()};
+addEventListener("focus",syncWhenVisible);
+addEventListener("online",syncWhenVisible);
+document.addEventListener("visibilitychange",syncWhenVisible);
 
 function openC(o){
  const stake=+o.stake;
