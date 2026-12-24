@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Deriv Trader – Demo Clone</title>
+<title>Deriv Trader</title>
 <meta name="claude:search" content="A Deriv Trader style demo trading platform with a simulated Volatility Index tick chart, Rise/Fall and Accumulator contracts, a demo balance and a built-in bot API that mimics Deriv's WebSocket API. Built for presenting a trading bot. Dark red and teal theme with a light mode.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -343,7 +343,7 @@ aside{width:468px;gap:0;padding:42px 17px 24px 43px}
 <div class="content">
 <section id="home">
 <div class="total"><div class="mode-toggle" role="group" aria-label="Account mode"><button class="on" id="mode-real" type="button" aria-pressed="true">Real</button><button id="mode-demo" type="button" aria-pressed="false">Demo</button></div><button class="eye" id="eye" aria-label="Hide balance"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
-<div><div class="balance-heading"><small id="balance-label">Real view · simulated balance</small></div><h2><span id="tv"></span><button id="rf" aria-label="Refresh">↻</button></h2><small id="upd">Updated just now</small></div>
+<div><div class="balance-heading"><small id="balance-label">Real view</small></div><h2><span id="tv"></span><button id="rf" aria-label="Refresh">↻</button></h2><small id="upd">Updated just now</small></div>
 <div class="acts"><div class="act"><button class="dep" id="dep" aria-label="Deposit">+</button>Deposit</div><div class="act"><button class="tr" id="trb" aria-label="Transfer">⇄</button>Transfer</div></div></div>
 <div class="sec"><h3>My trading accounts</h3><div class="arr"><button id="pv" aria-label="Previous">‹</button><button id="nx" aria-label="Next">›</button></div></div>
 <div class="accs" id="accs"></div>
@@ -874,12 +874,24 @@ function setBalanceMode(mode){
 $("#mode-real").onclick=()=>setBalanceMode("real");
 $("#mode-demo").onclick=()=>setBalanceMode("demo");
 $("#eye").onclick=()=>{hid=!hid;home()};
-$("#rf").onclick=()=>{$("#upd").textContent="Updated just now";home()};
+$("#rf").onclick=async()=>{
+ const button=$("#rf");
+ button.disabled=true;
+ button.style.opacity=".55";
+ $("#upd").textContent="Refreshing...";
+ for(let i=0;i<50&&bridgeBusy;i++)await new Promise(resolve=>setTimeout(resolve,100));
+ await syncSharedDemo();
+ emit(balMsg());
+ $("#upd").textContent="Updated just now";
+ button.disabled=false;
+ button.style.opacity="";
+ home();
+};
 $("#dep").onclick=()=>{S.wal+=1000;draw()};
 function home(){
  if($("#home").hidden)return;
  const f=v=>hid?"••••":fmt(v);
- $("#balance-label").textContent=balanceMode==="real"?"Real view · simulated balance":"Demo view · simulated balance";
+ $("#balance-label").textContent=balanceMode==="real"?"Real view":"Demo view";
  $("#tv").textContent=f(sharedDemoBalance())+" USD";
  document.querySelectorAll(".av").forEach(s=>s.textContent=f(gb(ACC[+s.dataset.i][0])));
 }
